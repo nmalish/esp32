@@ -3,6 +3,7 @@
 
 // Define the built-in LED pin
 #define LED_BUILTIN 2  // GPIO2 is the built-in LED
+#define BUTTON_PIN 16  // GPIO16 for button simulation (open-drain)
 
 // WiFi Access Point credentials
 const char* ap_ssid = "ESP1";
@@ -51,7 +52,12 @@ void setup() {
   digitalWrite(LED_BUILTIN, LOW);
   delay(500);
   Serial.println("LED test after WiFi complete");
-  
+
+  // Initialize Button pin (GPIO16) with OUTPUT_OPEN_DRAIN
+  pinMode(BUTTON_PIN, OUTPUT_OPEN_DRAIN);
+  digitalWrite(BUTTON_PIN, HIGH);  // Start released (Hi-Z)
+  Serial.println("Button pin (GPIO16) initialized as OUTPUT_OPEN_DRAIN");
+
   // Setup web server routes
   setupWebServer();
   
@@ -61,7 +67,7 @@ void setup() {
   Serial.println("Connect to WiFi: " + String(ap_ssid));
   Serial.println("Password: " + String(ap_password));
   Serial.println("Then open: http://192.168.4.1");
-  Serial.println("\nSerial Commands: on, off, blink, stop, status");
+  Serial.println("\nSerial Commands: on, off, blink, stop, press, release, status");
 }
 
 void setupAccessPoint() {
@@ -100,7 +106,11 @@ void setupWebServer() {
   server.on("/led/off", handleLedOff);
   server.on("/led/blink", handleLedBlink);
   server.on("/led/stop", handleLedStop);
-  
+
+  // Button control endpoints (GPIO16)
+  server.on("/button/press", handleButtonPress);
+  server.on("/button/release", handleButtonRelease);
+
   // API endpoint for LED status
   server.on("/status", handleStatus);
   
@@ -138,11 +148,21 @@ void handleRoot() {
   html += "<button class='button blue' onclick='controlLed(\"blink\")'>Start Blinking</button>";
   html += "<button class='button red' onclick='controlLed(\"stop\")'>Stop Blinking</button>";
   html += "</div>";
+  html += "<div style='margin-top: 30px;'>";
+  html += "<h2>GPIO16 Button Control</h2>";
+  html += "<button class='button' onclick='controlButton(\"press\")'>Press Button</button>";
+  html += "<button class='button red' onclick='controlButton(\"release\")'>Release Button</button>";
+  html += "</div>";
   html += "<script>";
   html += "function controlLed(action) {";
   html += "fetch('/led/' + action)";
   html += ".then(response => response.text())";
   html += ".then(data => { console.log(data); updateStatus(); });";
+  html += "}";
+  html += "function controlButton(action) {";
+  html += "fetch('/button/' + action)";
+  html += ".then(response => response.text())";
+  html += ".then(data => { console.log(data); });";
   html += "}";
   html += "function updateStatus() {";
   html += "fetch('/status')";
@@ -194,9 +214,21 @@ void handleStatus() {
   } else {
     status = "OFF";
   }
-  
+
   String json = "{\"status\":\"" + status + "\"}";
   server.send(200, "application/json", json);
+}
+
+void handleButtonPress() {
+  digitalWrite(BUTTON_PIN, LOW);  // Sink to GND
+  Serial.println("Button pressed (GPIO16 -> LOW)");
+  server.send(200, "text/plain", "Button pressed");
+}
+
+void handleButtonRelease() {
+  digitalWrite(BUTTON_PIN, HIGH);  // Hi-Z
+  Serial.println("Button released (GPIO16 -> HIGH)");
+  server.send(200, "text/plain", "Button released");
 }
 
 void handleNotFound() {
@@ -232,14 +264,23 @@ void loop() {
       digitalWrite(LED_BUILTIN, LOW);
       Serial.println("LED blinking stopped");
     }
+    else if (command == "press") {
+      digitalWrite(BUTTON_PIN, LOW);
+      Serial.println("Button pressed (GPIO16 -> LOW)");
+    }
+    else if (command == "release") {
+      digitalWrite(BUTTON_PIN, HIGH);
+      Serial.println("Button released (GPIO16 -> HIGH)");
+    }
     else if (command == "status") {
       Serial.println("Connected clients: " + String(WiFi.softAPgetStationNum()));
       Serial.println("AP IP: " + WiFi.softAPIP().toString());
-      Serial.println("LED pin state: " + String(digitalRead(LED_BUILTIN) ? "HIGH" : "LOW"));
+      Serial.println("LED pin (GPIO2) state: " + String(digitalRead(LED_BUILTIN) ? "HIGH" : "LOW"));
+      Serial.println("Button pin (GPIO16) state: " + String(digitalRead(BUTTON_PIN) ? "HIGH (Released)" : "LOW (Pressed)"));
       Serial.println("Blink mode: " + String(blinkMode ? "ON" : "OFF"));
     }
     else {
-      Serial.println("Commands: on, off, blink, stop, status");
+      Serial.println("Commands: on, off, blink, stop, press, release, status");
     }
   }
   
